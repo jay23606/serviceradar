@@ -1,4 +1,23 @@
-use super::uncovered_subjects;
+use super::{DEFAULT_MAX_AGE, DEFAULT_MAX_BYTES, apply_default_retention, uncovered_subjects};
+
+#[test]
+fn an_unlimited_stream_gets_the_default_size_and_age_bounds() {
+    let mut config = async_nats::jetstream::stream::Config {
+        name: "events".to_string(),
+        ..Default::default()
+    };
+    assert!(
+        apply_default_retention(&mut config),
+        "an unlimited stream was left unchanged"
+    );
+    assert_eq!(config.max_bytes, DEFAULT_MAX_BYTES, "max_bytes");
+    assert_eq!(config.max_age, DEFAULT_MAX_AGE, "max_age");
+    assert_eq!(
+        config.discard,
+        async_nats::jetstream::stream::DiscardPolicy::Old,
+        "discard"
+    );
+}
 
 #[test]
 fn only_a_pattern_that_matches_every_published_message_covers_the_subject() {

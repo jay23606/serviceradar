@@ -284,6 +284,9 @@ async fn ensure_stream(js: &async_nats::jetstream::Context, cfg: &Config) -> Res
                 updated_config.num_replicas = cfg.stream_replicas;
                 changed = true;
             }
+            if nats_stream::apply_default_retention(&mut updated_config) {
+                changed = true;
+            }
 
             if changed {
                 match js.update_stream(updated_config).await {
@@ -306,13 +309,14 @@ async fn ensure_stream(js: &async_nats::jetstream::Context, cfg: &Config) -> Res
             }
         }
         Err(_) => {
-            let stream_config = async_nats::jetstream::stream::Config {
+            let mut stream_config = async_nats::jetstream::stream::Config {
                 name: cfg.stream_name.clone(),
                 subjects: vec![cfg.subject.clone()],
                 storage: async_nats::jetstream::stream::StorageType::File,
                 num_replicas: cfg.stream_replicas,
                 ..Default::default()
             };
+            nats_stream::apply_default_retention(&mut stream_config);
             js.get_or_create_stream(stream_config)
                 .await
                 .with_context(|| {

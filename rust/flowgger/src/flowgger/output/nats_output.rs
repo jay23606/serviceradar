@@ -499,6 +499,9 @@ impl NATSPublisher {
                     updated_config.num_replicas = self.cfg.stream_replicas;
                     changed = true;
                 }
+                if nats_stream::apply_default_retention(&mut updated_config) {
+                    changed = true;
+                }
 
                 if changed {
                     match js.update_stream(updated_config).await {
@@ -518,13 +521,14 @@ impl NATSPublisher {
                 }
             }
             Err(_) => {
-                let stream_config = jetstream::stream::Config {
+                let mut stream_config = jetstream::stream::Config {
                     name: self.cfg.stream.clone(),
                     subjects: self.cfg.subjects().map(str::to_owned).collect(),
                     storage: StorageType::File,
                     num_replicas: self.cfg.stream_replicas,
                     ..Default::default()
                 };
+                nats_stream::apply_default_retention(&mut stream_config);
                 let subjects = stream_config.subjects.clone();
                 js.get_or_create_stream(stream_config)
                     .await

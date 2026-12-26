@@ -8,8 +8,33 @@
 
 use async_nats::jetstream;
 use async_nats::jetstream::context::{UpdateStreamError, UpdateStreamErrorKind};
+use std::time::Duration;
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
+
+/// Size bound for a shared stream that a collector creates or finds unlimited.
+/// It matches the OpenTelemetry collector's default, so whichever collector
+/// starts first leaves the same limits.
+pub const DEFAULT_MAX_BYTES: i64 = 2 * 1024 * 1024 * 1024;
+
+/// Age bound that goes with [`DEFAULT_MAX_BYTES`].
+pub const DEFAULT_MAX_AGE: Duration = Duration::from_secs(30 * 60);
+
+/// Gives an unlimited stream the default size bound, with the oldest messages
+/// discarded when it is full, and the default age bound. A stream that already
+/// has a size limit is left alone, so limits an operator set are kept. Returns
+/// whether `config` changed.
+pub fn apply_default_retention(config: &mut jetstream::stream::Config) -> bool {
+    if config.max_bytes > 0 {
+        return false;
+    }
+    config.max_bytes = DEFAULT_MAX_BYTES;
+    config.discard = jetstream::stream::DiscardPolicy::Old;
+    if config.max_age.is_zero() {
+        config.max_age = DEFAULT_MAX_AGE;
+    }
+    true
+}
 
 /// True when the broker left a stream update unanswered. A broker that accepts
 /// the request and rejects the configuration answers with a JetStream error,
