@@ -155,6 +155,11 @@ sequence order within their immutable generation.
 A worker looks for records every 30 seconds. An event from a plugin, such as a
 camera alarm, starts a session at once, and at most one a second.
 
+After a session that sends records and returns without error, the worker starts
+the next session at once, so a backlog drains as fast as the gateway accepts and
+acknowledges it, not one window per tick. A session that sends nothing, or that
+fails, waits for the next tick or request as before.
+
 Signature and contract validation runs locally at the gateway. It checks the
 exact record digest, the record's structure, the signed
 production grant (and any source authorization or delivery grant), that the

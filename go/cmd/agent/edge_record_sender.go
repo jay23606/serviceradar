@@ -432,7 +432,10 @@ func (g gatewayGrantRenewer) RenewDeliveryGrants(
 	return granted, nil
 }
 
-func runEdgeRecordSenderOnce(ctx context.Context, s edgeRecordRunner, log logger.Logger) {
+// runEdgeRecordSenderOnce performs one run and reports whether it delivered
+// records with no error, the only outcome after which the caller runs again at
+// once.
+func runEdgeRecordSenderOnce(ctx context.Context, s edgeRecordRunner, log logger.Logger) bool {
 	runCtx, cancel := context.WithTimeout(ctx, defaultEdgeRecordSenderPollInterval)
 	defer cancel()
 	result, err := s.RunOnce(runCtx)
@@ -442,7 +445,7 @@ func runEdgeRecordSenderOnce(ctx context.Context, s edgeRecordRunner, log logger
 	}
 	if err != nil {
 		if errors.Is(err, edgesender.ErrNoUnresolvedRecords) {
-			return
+			return false
 		}
 		var gap *edgesender.CoverageGapError
 		if errors.As(err, &gap) {
@@ -459,7 +462,7 @@ func runEdgeRecordSenderOnce(ctx context.Context, s edgeRecordRunner, log logger
 			Uint64("remote_resolved_through", result.RemoteResolvedThrough).
 			Msg("Edge record sender run failed")
 		logPermanentRejections(result.Dispositions, log)
-		return
+		return false
 	}
 
 	log.Info().
@@ -469,6 +472,7 @@ func runEdgeRecordSenderOnce(ctx context.Context, s edgeRecordRunner, log logger
 		Uint64("remote_resolved_through", result.RemoteResolvedThrough).
 		Msg("Edge record sender drained spool lane")
 	logPermanentRejections(result.Dispositions, log)
+	return len(result.Sent) > 0
 }
 
 // logPermanentRejections reports, once per gateway rejection code, the records

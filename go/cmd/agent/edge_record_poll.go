@@ -61,7 +61,9 @@ func pollEdgeRecordSenders(ctx context.Context, senders []*edgeLaneSender, inter
 
 // pollEdgeRecordSender runs s until ctx ends. A request made during a run or
 // during the spacing after one is kept, so its records go out with the next run.
-// A failed run is not repeated before the next poll or request.
+// While runs keep delivering records without error, the next run starts at once,
+// so a backlog drains at the gateway's pace instead of one window per tick. A
+// failed or empty run is not repeated before the next poll or request.
 func pollEdgeRecordSender(ctx context.Context, s edgeRecordRunner, poll edgeRecordPoll, log logger.Logger) {
 	ticker := time.NewTicker(poll.interval)
 	defer ticker.Stop()
@@ -71,14 +73,25 @@ func pollEdgeRecordSender(ctx context.Context, s edgeRecordRunner, poll edgeReco
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			runEdgeRecordSenderOnce(ctx, s, log)
+			deliverEdgeRecords(ctx, s, log)
 		case <-poll.requested:
-			runEdgeRecordSenderOnce(ctx, s, log)
+			deliverEdgeRecords(ctx, s, log)
 			select {
 			case <-ctx.Done():
 				return
 			case <-time.After(poll.spacing):
 			}
+		}
+	}
+}
+
+// deliverEdgeRecords runs s again at once for as long as each run sends records
+// and returns without error, which means the gateway accepted and acknowledged
+// them and the lane may hold more.
+func deliverEdgeRecords(ctx context.Context, s edgeRecordRunner, log logger.Logger) {
+	for runEdgeRecordSenderOnce(ctx, s, log) {
+		if ctx.Err() != nil {
+			return
 		}
 	}
 }

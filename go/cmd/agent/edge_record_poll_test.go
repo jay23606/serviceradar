@@ -29,10 +29,12 @@ import (
 )
 
 // timedRunner records when each delivery run started, on the bubble's clock.
+// The first delivering runs each send one record; later runs find the lane empty.
 type timedRunner struct {
-	start time.Time
-	runs  []time.Duration
-	onRun func()
+	start      time.Time
+	runs       []time.Duration
+	delivering int
+	onRun      func()
 }
 
 func (r *timedRunner) RunOnce(context.Context) (edgesender.Result, error) {
@@ -40,7 +42,33 @@ func (r *timedRunner) RunOnce(context.Context) (edgesender.Result, error) {
 	if r.onRun != nil {
 		r.onRun()
 	}
+	if len(r.runs) <= r.delivering {
+		return edgesender.Result{Sent: []uint64{uint64(len(r.runs))}}, nil
+	}
 	return edgesender.Result{}, edgesender.ErrNoUnresolvedRecords
+}
+
+func TestDeliveryContinuesAtOnceWhileItMakesProgress(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// A backlog of three windows: the three runs that send drain it, so the
+		// next run starts at once. The fourth finds the lane empty and the worker
+		// waits for the next tick.
+		runner := &timedRunner{start: time.Now(), delivering: 3}
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			pollEdgeRecordSender(ctx, runner, edgeRecordPoll{interval: 30 * time.Second}, logger.NewTestLogger())
+		}()
+
+		time.Sleep(61 * time.Second)
+		synctest.Wait()
+		cancel()
+		<-done
+
+		require.Equal(t, []time.Duration{30 * time.Second, 30 * time.Second, 30 * time.Second, 30 * time.Second, 60 * time.Second},
+			runner.runs, "runs that deliver records repeat at once; an empty run waits for the next tick")
+	})
 }
 
 func TestRequestedDeliveryDoesNotWaitForThePollAndIsSpaced(t *testing.T) {
